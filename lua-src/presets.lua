@@ -260,7 +260,7 @@ return {
             {
                 Name = "SplitStrings";
                 Settings = {
-                    Treshold = 1;
+                    Treshold = 0.6;
                     MinLength = 1;
                     MaxLength = 16;
                     ConcatenationType = "custom";
@@ -297,7 +297,7 @@ return {
             {
                 Name = "ConstantArray";
                 Settings = {
-                    Treshold = 1;
+                    Treshold = 0.6;
                     StringsOnly = false;
                     Shuffle = true;
                     Rotate = true;
@@ -314,7 +314,12 @@ return {
                 Settings = {
                     Iterations = 1;
                 };
-            }
+            },
+
+            {
+                Name = "Vmify";
+                Settings = {};
+            },
         }
     }
 }
