@@ -258,14 +258,6 @@ return {
             },
 
             {
-                Name = "JunkCodeInsertion";
-                Settings = {
-                    Treshold = 0.1;
-                    MaxJunkStatements = 2;
-                };
-            },
-
-            {
                 Name = "SplitStrings";
                 Settings = {
                     Treshold = 1;
@@ -314,14 +306,6 @@ return {
                     LocalWrapperArgCount = 5;
                     MaxWrapperOffset = 2000;
                     Encoding = "xor";
-                };
-            },
-
-            {
-                Name = "JunkCodeInsertion";
-                Settings = {
-                    Treshold = 0.1;
-                    MaxJunkStatements = 2;
                 };
             },
 
