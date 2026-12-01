@@ -260,7 +260,7 @@ return {
             {
                 Name = "SplitStrings";
                 Settings = {
-                    Treshold = 0.5;
+                    Treshold = 0.3;
                     MinLength = 1;
                     MaxLength = 16;
                     ConcatenationType = "custom";
@@ -297,7 +297,7 @@ return {
             {
                 Name = "ConstantArray";
                 Settings = {
-                    Treshold = 0.5;
+                    Treshold = 0.3;
                     StringsOnly = false;
                     Shuffle = true;
                     Rotate = true;
