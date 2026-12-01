@@ -277,7 +277,7 @@ return {
             {
                 Name = "NumbersToExpressions";
                 Settings = {
-                    Treshold = 1;
+                    Treshold = 0.35;
                     InternalTreshold = 0.3;
                 };
             },
