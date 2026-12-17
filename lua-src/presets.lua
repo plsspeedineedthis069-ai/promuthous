@@ -258,9 +258,17 @@ return {
             },
 
             {
+                Name = "JunkCodeInsertion";
+                Settings = {
+                    Treshold = 0.1;
+                    MaxJunkStatements = 2;
+                };
+            },
+
+            {
                 Name = "SplitStrings";
                 Settings = {
-                    Treshold = 0.3;
+                    Treshold = 1;
                     MinLength = 1;
                     MaxLength = 16;
                     ConcatenationType = "custom";
@@ -277,7 +285,7 @@ return {
             {
                 Name = "NumbersToExpressions";
                 Settings = {
-                    Treshold = 0.35;
+                    Treshold = 1;
                     InternalTreshold = 0.3;
                 };
             },
@@ -297,7 +305,7 @@ return {
             {
                 Name = "ConstantArray";
                 Settings = {
-                    Treshold = 0.3;
+                    Treshold = 1;
                     StringsOnly = false;
                     Shuffle = true;
                     Rotate = true;
@@ -314,12 +322,7 @@ return {
                 Settings = {
                     Iterations = 1;
                 };
-            },
-
-            {
-                Name = "Vmify";
-                Settings = {};
-            },
+            }
         }
     }
 }
