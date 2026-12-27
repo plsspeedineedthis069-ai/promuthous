@@ -2,7 +2,6 @@ const express = require("express");
 const compression = require("compression");
 const multer = require("multer");
 const { execFile } = require("child_process");
-const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -11,8 +10,6 @@ const PORT = process.env.PORT || 3000;
 const LUA_SRC_DIR = path.join(__dirname, "lua-src");
 const LOCAL_LUA_BIN = path.join(__dirname, "vendor", "bin", "lua5.1");
 const LUA_BIN = fs.existsSync(LOCAL_LUA_BIN) ? LOCAL_LUA_BIN : "lua5.1";
-
-const CACHE_MAX_ENTRIES = parseInt(process.env.CACHE_MAX_ENTRIES || "40", 10);
 
 const JOB_TIMEOUT_MS = parseInt(process.env.JOB_TIMEOUT_MS || "300000", 10);
 
@@ -50,7 +47,10 @@ function extractCleanError(rawStderr, rawStdout, fallbackMessage) {
   return lines[0] || "Obfuscation failed.";
 }
 
-const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || "3", 10);
+// Set to 10 per request. On a 1 vCPU / 4GB host this can OOM under heavy
+// Ultra load — the existing OOM-retry logic will kick in and retry if that
+// happens. Lower via the MAX_CONCURRENT_JOBS env var on Render if needed.
+const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || "10", 10);
 
 class JobQueue {
   constructor(maxConcurrent) {
@@ -97,28 +97,6 @@ class JobQueue {
 }
 
 const jobQueue = new JobQueue(MAX_CONCURRENT_JOBS);
-
-const resultCache = new Map();
-
-function cacheKey(code, preset) {
-  return crypto.createHash("sha256").update(preset).update("\0").update(code).digest("hex");
-}
-
-function cacheGet(key) {
-  if (!resultCache.has(key)) return undefined;
-  const value = resultCache.get(key);
-  resultCache.delete(key);
-  resultCache.set(key, value);
-  return value;
-}
-
-function cacheSet(key, value) {
-  resultCache.set(key, value);
-  if (resultCache.size > CACHE_MAX_ENTRIES) {
-    const oldestKey = resultCache.keys().next().value;
-    resultCache.delete(oldestKey);
-  }
-}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -213,12 +191,6 @@ app.post("/api/obfuscate", upload.none(), async (req, res) => {
       return res.status(400).json({ error: "Invalid preset." });
     }
 
-    const key = cacheKey(code, preset);
-    const cached = cacheGet(key);
-    if (cached !== undefined) {
-      return res.json({ output: cached, cached: true });
-    }
-
     const tQueueStart = Date.now();
 
     const result = await runObfuscationWithRetry(
@@ -235,9 +207,8 @@ app.post("/api/obfuscate", upload.none(), async (req, res) => {
 
     if (clientGone) return;
 
-    cacheSet(key, result);
     res.set("X-Processing-Time", String(totalMs));
-    res.json({ output: result, cached: false, totalMs });
+    res.json({ output: result, totalMs });
   } catch (err) {
     if (clientGone) return;
     const message = err.message || "Obfuscation failed.";
@@ -258,8 +229,6 @@ app.get("/api/health", (req, res) =>
     queuedJobs: jobQueue.queued,
     maxConcurrentJobs: jobQueue.maxConcurrent,
     maxOomRetries: MAX_OOM_RETRIES,
-    cacheSize: resultCache.size,
-    cacheMaxEntries: CACHE_MAX_ENTRIES,
   })
 );
 
@@ -267,5 +236,4 @@ app.listen(PORT, () => {
   console.log(`Prometheus web UI running on port ${PORT}`);
   console.log(`Max concurrent obfuscation jobs: ${MAX_CONCURRENT_JOBS}`);
   console.log(`Max OOM retries: ${MAX_OOM_RETRIES}`);
-  console.log(`Result cache size: ${CACHE_MAX_ENTRIES}`);
 });
