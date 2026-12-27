@@ -235,6 +235,78 @@
   .status.ok { color: #4ade80; }
   .status.busy { color: var(--flame-2); }
 
+  .batch-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 0 0 16px;
+  }
+
+  .batch-count {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  .batch-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .ghost-btn {
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-family: var(--sans);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .ghost-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .slots {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .slot {
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 14px;
+    background: rgba(255,255,255,0.015);
+  }
+
+  .slot-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .slot-title {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  .slot-remove {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+  }
+  .slot-remove:hover { color: var(--flame-3); }
+
   footer {
     text-align: center;
     padding: 24px;
@@ -262,31 +334,18 @@
       <button class="preset-btn active" data-preset="Ultra">Ultra</button>
     </div>
     <span class="preset-hint" id="presetHint">All steps maxed: split strings, encrypt everything, proxify locals, 3× wrap, VM — ultimate protection</span>
-    <button class="run-btn" id="runBtn">Obfuscate →</button>
+    <button class="run-btn" id="runBtn">Obfuscate All →</button>
   </div>
 
-  <div class="panes">
-    <div class="pane">
-      <div class="pane-header">
-        <span>INPUT.lua</span>
-        <span id="inputLen">0 chars</span>
-      </div>
-      <textarea id="input" placeholder="-- Paste your Lua / Luau script here
-local name = &quot;world&quot;
-print(`Hello {name}`)"></textarea>
-    </div>
-
-    <div class="pane">
-      <div class="pane-header">
-        <span>OBFUSCATED.lua</span>
-        <div class="pane-header-actions">
-          <button class="copy-btn" id="copyBtn">Copy</button>
-          <button class="copy-btn" id="downloadBtn">Download</button>
-        </div>
-      </div>
-      <pre class="output empty" id="output">Output will appear here</pre>
+  <div class="batch-bar">
+    <span class="batch-count" id="batchCount">1 / 10 scripts</span>
+    <div class="batch-actions">
+      <button class="ghost-btn" id="addSlotBtn">+ Add script</button>
+      <button class="ghost-btn" id="downloadAllBtn">Download all (.zip)</button>
     </div>
   </div>
+
+  <div class="slots" id="slots"></div>
 
   <p class="status" id="status"></p>
 </main>
@@ -302,16 +361,21 @@ print(`Hello {name}`)"></textarea>
     Ultra: "All steps maxed: split strings, encrypt everything, proxify locals, 3× wrap, VM — ultimate protection",
   };
 
+  const MAX_SLOTS = 10;
+
   let selectedPreset = "Ultra";
   const presetGroup = document.getElementById("presetGroup");
   const presetHint = document.getElementById("presetHint");
-  const input = document.getElementById("input");
-  const output = document.getElementById("output");
   const runBtn = document.getElementById("runBtn");
-  const copyBtn = document.getElementById("copyBtn");
-  const downloadBtn = document.getElementById("downloadBtn");
+  const addSlotBtn = document.getElementById("addSlotBtn");
+  const downloadAllBtn = document.getElementById("downloadAllBtn");
+  const slotsEl = document.getElementById("slots");
   const statusEl = document.getElementById("status");
-  const inputLen = document.getElementById("inputLen");
+  const batchCount = document.getElementById("batchCount");
+
+  // Each slot: { id, input, output, copyBtn, downloadBtn, statusEl, lenEl, outputText }
+  const slots = [];
+  let nextId = 1;
 
   presetGroup.addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
@@ -321,12 +385,110 @@ print(`Hello {name}`)"></textarea>
     presetHint.textContent = presetHints[selectedPreset];
   });
 
-  input.addEventListener("input", () => {
-    inputLen.textContent = input.value.length.toLocaleString() + " chars";
-  });
+  function updateBatchCount() {
+    batchCount.textContent = `${slots.length} / ${MAX_SLOTS} scripts`;
+    addSlotBtn.disabled = slots.length >= MAX_SLOTS;
+  }
 
-  async function obfuscateRequest() {
-    const code = input.value;
+  function addSlot() {
+    if (slots.length >= MAX_SLOTS) return;
+    const id = nextId++;
+
+    const wrap = document.createElement("div");
+    wrap.className = "slot";
+    wrap.innerHTML = `
+      <div class="slot-top">
+        <span class="slot-title">Script #${slots.length + 1}</span>
+        <button class="slot-remove" title="Remove this script">✕</button>
+      </div>
+      <div class="panes">
+        <div class="pane">
+          <div class="pane-header">
+            <span>INPUT.lua</span>
+            <span class="input-len">0 chars</span>
+          </div>
+          <textarea class="slot-input" placeholder="-- Paste your Lua / Luau script here
+local name = &quot;world&quot;
+print(\`Hello {name}\`)"></textarea>
+        </div>
+        <div class="pane">
+          <div class="pane-header">
+            <span>OBFUSCATED.lua</span>
+            <div class="pane-header-actions">
+              <button class="copy-btn slot-copy">Copy</button>
+              <button class="copy-btn slot-download">Download</button>
+            </div>
+          </div>
+          <pre class="output empty slot-output">Output will appear here</pre>
+        </div>
+      </div>
+      <p class="status slot-status"></p>
+    `;
+
+    const slot = {
+      id,
+      wrap,
+      input: wrap.querySelector(".slot-input"),
+      output: wrap.querySelector(".slot-output"),
+      lenEl: wrap.querySelector(".input-len"),
+      statusEl: wrap.querySelector(".slot-status"),
+      copyBtn: wrap.querySelector(".slot-copy"),
+      downloadBtn: wrap.querySelector(".slot-download"),
+      outputText: "",
+    };
+
+    slot.input.addEventListener("input", () => {
+      slot.lenEl.textContent = slot.input.value.length.toLocaleString() + " chars";
+    });
+
+    slot.copyBtn.addEventListener("click", () => {
+      if (!slot.outputText) return;
+      navigator.clipboard.writeText(slot.outputText);
+      slot.copyBtn.textContent = "Copied!";
+      setTimeout(() => (slot.copyBtn.textContent = "Copy"), 1200);
+    });
+
+    slot.downloadBtn.addEventListener("click", () => downloadSlot(slot));
+
+    wrap.querySelector(".slot-remove").addEventListener("click", () => removeSlot(slot));
+
+    slots.push(slot);
+    slotsEl.appendChild(wrap);
+    renumberSlots();
+    updateBatchCount();
+  }
+
+  function removeSlot(slot) {
+    if (slots.length <= 1) return; // always keep at least one
+    const idx = slots.indexOf(slot);
+    if (idx === -1) return;
+    slots.splice(idx, 1);
+    slot.wrap.remove();
+    renumberSlots();
+    updateBatchCount();
+  }
+
+  function renumberSlots() {
+    slots.forEach((s, i) => {
+      s.wrap.querySelector(".slot-title").textContent = `Script #${i + 1}`;
+    });
+  }
+
+  function downloadSlot(slot) {
+    if (!slot.outputText) return;
+    const idx = slots.indexOf(slot) + 1;
+    const blob = new Blob([slot.outputText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `obfuscated-${idx}.lua`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function obfuscateRequest(code) {
     const res = await fetch("/api/obfuscate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -348,72 +510,102 @@ print(`Hello {name}`)"></textarea>
     return data;
   }
 
-  async function obfuscate(isRetry) {
-    const code = input.value;
+  async function obfuscateOne(slot, isRetry) {
+    const code = slot.input.value;
     if (!code.trim()) {
-      statusEl.textContent = "Paste a script first.";
-      statusEl.className = "status error";
-      return;
+      slot.statusEl.textContent = "";
+      slot.statusEl.className = "status slot-status";
+      return { skipped: true };
     }
 
-    runBtn.disabled = true;
-    output.classList.remove("empty");
-    output.textContent = "";
+    slot.output.classList.remove("empty");
+    slot.output.textContent = "";
+    slot.statusEl.textContent = "Obfuscating…";
+    slot.statusEl.className = "status slot-status busy";
 
     try {
       let data;
       try {
-        statusEl.textContent = "Obfuscating…";
-        statusEl.className = "status busy";
-        data = await obfuscateRequest();
+        data = await obfuscateRequest(code);
       } catch (err) {
         if (err.isColdStart && !isRetry) {
-          statusEl.textContent = "Server is waking up (this can take up to a minute on first use) — retrying…";
-          statusEl.className = "status busy";
+          slot.statusEl.textContent = "Server waking up — retrying…";
           await new Promise((r) => setTimeout(r, 6000));
-          data = await obfuscateRequest();
+          data = await obfuscateRequest(code);
         } else if (err.isColdStart) {
-          throw new Error("Server is still waking up. Please wait a few seconds and click Obfuscate again.");
+          throw new Error("Server is still waking up. Please click Obfuscate All again in a few seconds.");
         } else {
           throw err;
         }
       }
 
-      output.textContent = data.output;
-      statusEl.textContent = `Done — ${data.output.length.toLocaleString()} chars output`;
-      statusEl.className = "status ok";
+      slot.outputText = data.output;
+      slot.output.textContent = data.output;
+      slot.statusEl.textContent = `Done — ${data.output.length.toLocaleString()} chars output`;
+      slot.statusEl.className = "status slot-status ok";
+      return { ok: true };
     } catch (err) {
-      output.classList.add("empty");
-      output.textContent = "Output will appear here";
-      statusEl.textContent = "Error: " + err.message;
-      statusEl.className = "status error";
-    } finally {
-      runBtn.disabled = false;
+      slot.outputText = "";
+      slot.output.classList.add("empty");
+      slot.output.textContent = "Output will appear here";
+      slot.statusEl.textContent = "Error: " + err.message;
+      slot.statusEl.className = "status slot-status error";
+      return { ok: false, error: err.message };
     }
   }
 
-  runBtn.addEventListener("click", () => obfuscate(false));
+  async function obfuscateAll() {
+    const active = slots.filter((s) => s.input.value.trim());
+    if (active.length === 0) {
+      statusEl.textContent = "Paste at least one script first.";
+      statusEl.className = "status error";
+      return;
+    }
 
-  copyBtn.addEventListener("click", () => {
-    if (!output.textContent || output.classList.contains("empty")) return;
-    navigator.clipboard.writeText(output.textContent);
-    copyBtn.textContent = "Copied!";
-    setTimeout(() => (copyBtn.textContent = "Copy"), 1200);
-  });
+    runBtn.disabled = true;
+    addSlotBtn.disabled = true;
+    statusEl.textContent = `Obfuscating ${active.length} script(s) together…`;
+    statusEl.className = "status busy";
 
-  downloadBtn.addEventListener("click", () => {
-    const text = output.textContent;
-    if (!text || output.classList.contains("empty")) return;
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "obfuscated.lua";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  });
+    // All slots are fired together; the server's job queue runs up to
+    // MAX_CONCURRENT_JOBS (10 by default) of them in parallel.
+    const results = await Promise.all(slots.map((slot) => obfuscateOne(slot, false)));
+
+    const okCount = results.filter((r) => r.ok).length;
+    const errCount = results.filter((r) => r.ok === false).length;
+
+    if (errCount === 0) {
+      statusEl.textContent = `Done — ${okCount} script(s) obfuscated.`;
+      statusEl.className = "status ok";
+    } else {
+      statusEl.textContent = `${okCount} succeeded, ${errCount} failed — see individual scripts above.`;
+      statusEl.className = "status error";
+    }
+
+    runBtn.disabled = false;
+    updateBatchCount();
+  }
+
+  async function downloadAll() {
+    const ready = slots.filter((s) => s.outputText);
+    if (ready.length === 0) {
+      statusEl.textContent = "Nothing to download yet — obfuscate first.";
+      statusEl.className = "status error";
+      return;
+    }
+    // Trigger downloads one at a time with a short stagger so the browser
+    // doesn't block them as a popup flood.
+    for (const slot of ready) {
+      downloadSlot(slot);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  runBtn.addEventListener("click", obfuscateAll);
+  addSlotBtn.addEventListener("click", addSlot);
+  downloadAllBtn.addEventListener("click", downloadAll);
+
+  addSlot();
 </script>
 </body>
 </html>
