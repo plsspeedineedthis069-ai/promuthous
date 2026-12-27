@@ -47,10 +47,7 @@ function extractCleanError(rawStderr, rawStdout, fallbackMessage) {
   return lines[0] || "Obfuscation failed.";
 }
 
-// Set to 10 per request. On a 1 vCPU / 4GB host this can OOM under heavy
-// Ultra load — the existing OOM-retry logic will kick in and retry if that
-// happens. Lower via the MAX_CONCURRENT_JOBS env var on Render if needed.
-const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || "10", 10);
+const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || "3", 10);
 
 class JobQueue {
   constructor(maxConcurrent) {
