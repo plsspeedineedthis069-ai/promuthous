@@ -112,32 +112,53 @@ function Unparser:unparse(ast)
 end
 
 function Unparser:unparseBlock(block, tabbing)
-	local code = "";
-	
 	if(#block.statements < 1) then
 		return self:whitespace();
 	end
-	
+
+	-- Perf note: this used to build `code` via repeated `code = code .. x`.
+	-- Lua strings are immutable, so that re-copies the whole accumulated
+	-- string on every statement, making unparsing of large bodies (common
+	-- with Vmify/JunkCodeInsertion/wrap-in-function on the Strong/Ultra
+	-- presets) O(n^2) in the number of statements. Accumulating into a
+	-- table and joining once with table.concat at the end is O(n) and
+	-- produces byte-identical output. `codeLen`/`lastChar` stand in for
+	-- `#code` / the last character of `code`, which is all the rest of
+	-- this function actually reads from the accumulated string.
+	local parts = {};
+	local n = 0;
+	local codeLen = 0;
+	local lastChar = "";
+
+	local function append(piece)
+		if #piece > 0 then
+			n = n + 1;
+			parts[n] = piece;
+			codeLen = codeLen + #piece;
+			lastChar = string.sub(piece, #piece, #piece);
+		end
+	end
+
 	for i, statement in ipairs(block.statements) do
 		if(statement.kind ~= AstKind.NopStatement) then
 			local statementCode = self:unparseStatement(statement, tabbing);
-			if(not self.prettyPrint and #code > 0 and string.sub(statementCode, 1, 1) == "(") then
+			if(not self.prettyPrint and codeLen > 0 and string.sub(statementCode, 1, 1) == "(") then
 				-- This is so that the following works:
 				-- print("Test");(function() print("Test2") end)();
 				statementCode = ";" .. statementCode;
 			end
-			local ws = self:whitespaceIfNeeded2(code, self:whitespaceIfNeeded(statementCode, self:newline(true)));
+			local ws = self:whitespaceIfNeeded2(lastChar, self:whitespaceIfNeeded(statementCode, self:newline(true)));
 			if i ~= 1 then
-				code = code .. ws;
+				append(ws);
 			end
 			if(self.prettyPrint) then
 				statementCode = statementCode .. ";"
 			end
-			code = code .. statementCode;
+			append(statementCode);
 		end
 	end
 	
-	return code;
+	return table.concat(parts);
 end
 
 function Unparser:unparseStatement(statement, tabbing)
@@ -856,12 +877,27 @@ function Unparser:unparseExpression(expression, tabbing)
 
 		local inlineTable = #expression.entries <= 3;
 		local tableTabbing = tabbing + 1;
-		
-		code = "{";
+
+		-- Perf note: same O(n^2) `code = code .. x` pattern as
+		-- Unparser:unparseBlock, and the one that matters most in practice:
+		-- ConstantArray (used by the Medium/Strong/Ultra presets) can emit
+		-- a single table literal with thousands of entries, so this loop
+		-- used to dominate "Code Generation" time on heavily-obfuscated
+		-- output. No cross-iteration state (like unparseBlock's lastChar)
+		-- is read from the accumulated string here, so this is a
+		-- straightforward swap to table parts + table.concat.
+		local parts = {};
+		local n = 0;
+		local function append(piece)
+			n = n + 1;
+			parts[n] = piece;
+		end
+
+		append("{");
 		if inlineTable then
-			code = code .. self:optionalWhitespace();
+			append(self:optionalWhitespace());
 		else
-			code = code .. self:optionalWhitespace(self:newline() .. self:tabs(tableTabbing));
+			append(self:optionalWhitespace(self:newline() .. self:tabs(tableTabbing)));
 		end
 		
 		local p = false;
@@ -869,27 +905,29 @@ function Unparser:unparseExpression(expression, tabbing)
 			p = true;
 			local sep = self.prettyPrint and "," or (math.random(1, 2) == 1 and "," or ";");
 			if i > 1 and not inlineTable then
-				code = code .. sep .. self:optionalWhitespace(self:newline() .. self:tabs(tableTabbing));
+				append(sep .. self:optionalWhitespace(self:newline() .. self:tabs(tableTabbing)));
 			elseif i > 1 then
-				code = code .. sep .. self:optionalWhitespace();
+				append(sep .. self:optionalWhitespace());
 			end
 			if(entry.kind == AstKind.KeyedTableEntry) then
 				if(entry.key.kind == AstKind.StringExpression and self:isValidIdentifier(entry.key.value)) then
-					code = code .. entry.key.value;
+					append(entry.key.value);
 				else
-					code = code .. "[" .. self:unparseExpression(entry.key, tableTabbing) .. "]";
+					append("[" .. self:unparseExpression(entry.key, tableTabbing) .. "]");
 				end
-				code = code .. self:optionalWhitespace() .. "=" .. self:optionalWhitespace() .. self:unparseExpression(entry.value, tableTabbing);
+				append(self:optionalWhitespace() .. "=" .. self:optionalWhitespace() .. self:unparseExpression(entry.value, tableTabbing));
 			else
-				code = code .. self:unparseExpression(entry.value, tableTabbing);
+				append(self:unparseExpression(entry.value, tableTabbing));
 			end
 		end
 
 		if inlineTable then
-			return code .. self:optionalWhitespace() .. "}";
+			append(self:optionalWhitespace() .. "}");
+			return table.concat(parts);
 		end
-		
-		return code .. self:optionalWhitespace((p and "," or "") .. self:newline() .. self:tabs(tabbing)) .. "}";
+
+		append(self:optionalWhitespace((p and "," or "") .. self:newline() .. self:tabs(tabbing)) .. "}");
+		return table.concat(parts);
 	end
 
 	logger:error(string.format("\"%s\" is not a valid unparseable expression", expression.kind));
