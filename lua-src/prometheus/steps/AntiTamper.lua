@@ -111,9 +111,6 @@ function AntiTamper:apply(ast, pipeline)
                     connection:Disconnect()
                     return count == 0
                 end,
-                function()
-                    return not rawequal(workspace.GetRealPhysicsFPS, workspace.GetRealPhysicsFPS)
-                end,
             }
             for _, check in ipairs(_startup_checks) do
                 local ok, failed = pcall(check)
